@@ -98,27 +98,16 @@ impl ShellState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "payload")]
 pub enum LifecycleEvent {
-    Spawn {
-        parent: String,
-        config: ShellConfig,
-    },
+    Spawn { parent: String, config: ShellConfig },
     Bootstrap,
     Ready,
-    Suspend {
-        reason: String,
-    },
+    Suspend { reason: String },
     Resume,
-    Migrate {
-        target: String,
-    },
-    Kill {
-        reason: String,
-    },
+    Migrate { target: String },
+    Kill { reason: String },
     HeartbeatReceived,
     Timeout,
-    Error {
-        message: String,
-    },
+    Error { message: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -128,10 +117,7 @@ pub enum LifecycleEvent {
 /// Errors that can occur during lifecycle operations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum LifecycleError {
-    InvalidTransition {
-        from: ShellState,
-        to: ShellState,
-    },
+    InvalidTransition { from: ShellState, to: ShellState },
     ShellNotFound(String),
     AlreadyExists(String),
     MaxChildrenReached(usize),
@@ -185,9 +171,7 @@ impl ShellLifecycle {
     }
 
     pub fn can_transition_to(&self, target: &ShellState) -> bool {
-        self.state
-            .legal_transitions()
-            .contains(target)
+        self.state.legal_transitions().contains(target)
     }
 
     /// Attempt a state transition based on the given event.
@@ -196,9 +180,12 @@ impl ShellLifecycle {
 
         // Special case: Kill can be applied from several states, not just Running.
         // Timeout/Error map to Dead and can transition from Dying.
-        let is_kill_to_dying = matches!(&event, LifecycleEvent::Kill { .. }) && target == ShellState::Dying;
-        let is_terminal = matches!(&event, LifecycleEvent::Timeout | LifecycleEvent::Error { .. })
-            && self.state == ShellState::Dying;
+        let is_kill_to_dying =
+            matches!(&event, LifecycleEvent::Kill { .. }) && target == ShellState::Dying;
+        let is_terminal = matches!(
+            &event,
+            LifecycleEvent::Timeout | LifecycleEvent::Error { .. }
+        ) && self.state == ShellState::Dying;
 
         if is_kill_to_dying {
             // Allow Kill from: Running, Suspended, Spawning, Bootstrapping, Migrating
@@ -353,7 +340,11 @@ impl DNA {
     /// Get the top N strongest pathways.
     pub fn strongest(&self, n: usize) -> Vec<(&String, &Pathway)> {
         let mut v: Vec<_> = self.pathways.iter().collect();
-        v.sort_by(|a, b| b.1.strength.partial_cmp(&a.1.strength).unwrap_or(std::cmp::Ordering::Equal));
+        v.sort_by(|a, b| {
+            b.1.strength
+                .partial_cmp(&a.1.strength)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         v.truncate(n);
         v
     }
@@ -1174,7 +1165,10 @@ mod tests {
         let mut n = ShellNursery::new();
         let parent = n.spawn(config("parent")).unwrap();
         // Advance parent to Running
-        parent.lifecycle.transition(LifecycleEvent::Bootstrap).unwrap();
+        parent
+            .lifecycle
+            .transition(LifecycleEvent::Bootstrap)
+            .unwrap();
         parent.lifecycle.transition(LifecycleEvent::Ready).unwrap();
 
         let child = n.spawn(config_with_parent("child", "parent")).unwrap();
@@ -1196,9 +1190,7 @@ mod tests {
         let mut n = ShellNursery::new();
         n.spawn(config("parent")).unwrap();
         // Parent is still in Spawning state
-        let err = n
-            .spawn(config_with_parent("child", "parent"))
-            .unwrap_err();
+        let err = n.spawn(config_with_parent("child", "parent")).unwrap_err();
         assert_eq!(err, LifecycleError::ParentNotRunning("parent".into()));
     }
 
@@ -1208,13 +1200,14 @@ mod tests {
         let mut small_config = config("parent");
         small_config.max_children = 1;
         let parent = n.spawn(small_config).unwrap();
-        parent.lifecycle.transition(LifecycleEvent::Bootstrap).unwrap();
+        parent
+            .lifecycle
+            .transition(LifecycleEvent::Bootstrap)
+            .unwrap();
         parent.lifecycle.transition(LifecycleEvent::Ready).unwrap();
 
         n.spawn(config_with_parent("child1", "parent")).unwrap();
-        let err = n
-            .spawn(config_with_parent("child2", "parent"))
-            .unwrap_err();
+        let err = n.spawn(config_with_parent("child2", "parent")).unwrap_err();
         assert_eq!(err, LifecycleError::MaxChildrenReached(1));
     }
 
@@ -1283,7 +1276,10 @@ mod tests {
     fn test_nursery_children_of() {
         let mut n = ShellNursery::new();
         let parent = n.spawn(config("parent")).unwrap();
-        parent.lifecycle.transition(LifecycleEvent::Bootstrap).unwrap();
+        parent
+            .lifecycle
+            .transition(LifecycleEvent::Bootstrap)
+            .unwrap();
         parent.lifecycle.transition(LifecycleEvent::Ready).unwrap();
 
         n.spawn(config_with_parent("c1", "parent")).unwrap();
@@ -1309,8 +1305,13 @@ mod tests {
 
         let _parent_config = config_with_parent("parent", "grandparent");
         // Need to make sure parent can be spawned
-        let parent = n.spawn(config_with_parent("parent", "grandparent")).unwrap();
-        parent.lifecycle.transition(LifecycleEvent::Bootstrap).unwrap();
+        let parent = n
+            .spawn(config_with_parent("parent", "grandparent"))
+            .unwrap();
+        parent
+            .lifecycle
+            .transition(LifecycleEvent::Bootstrap)
+            .unwrap();
         parent.lifecycle.transition(LifecycleEvent::Ready).unwrap();
 
         n.spawn(config_with_parent("child", "parent")).unwrap();
