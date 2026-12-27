@@ -176,16 +176,24 @@ impl ShellLifecycle {
 
     /// Attempt a state transition based on the given event.
     pub fn transition(&mut self, event: LifecycleEvent) -> Result<(), LifecycleError> {
+        // A heartbeat changes nothing; a dead or dying shell has none.
+        if matches!(event, LifecycleEvent::HeartbeatReceived)
+            && !matches!(self.state, ShellState::Dying | ShellState::Dead)
+        {
+            return Ok(());
+        }
+
         let target = Self::target_state_for_event(&event);
 
         // Special case: Kill can be applied from several states, not just Running.
         // Timeout/Error map to Dead and can transition from Dying.
         let is_kill_to_dying =
             matches!(&event, LifecycleEvent::Kill { .. }) && target == ShellState::Dying;
+        // A timeout or an error can end a shell in any state but Dead.
         let is_terminal = matches!(
             &event,
             LifecycleEvent::Timeout | LifecycleEvent::Error { .. }
-        ) && self.state == ShellState::Dying;
+        ) && self.state != ShellState::Dead;
 
         if is_kill_to_dying {
             // Allow Kill from: Running, Suspended, Spawning, Bootstrapping, Migrating
@@ -283,7 +291,7 @@ impl Pathway {
                 self.strength = 1.0;
             }
         }
-        self.use_count += 1;
+        self.use_count = self.use_count.saturating_add(1);
     }
 
     /// Apply one tick of linear decay.
@@ -329,7 +337,7 @@ impl DNA {
 
     /// Tick all pathways — decay and prune.
     pub fn tick(&mut self) {
-        self.tick_count += 1;
+        self.tick_count = self.tick_count.saturating_add(1);
         for p in self.pathways.values_mut() {
             p.decay();
         }
@@ -491,7 +499,8 @@ impl ShellNursery {
                 return Err(LifecycleError::ParentNotRunning(parent_id.clone()));
             }
 
-            if parent.children_spawned >= parent.config.max_children as u64 {
+            // Live children, so that a killed child frees its slot.
+            if self.children_of(parent_id).len() >= parent.config.max_children {
                 return Err(LifecycleError::MaxChildrenReached(
                     parent.config.max_children,
                 ));
@@ -515,7 +524,7 @@ impl ShellNursery {
         // Increment parent's children count
         if let Some(ref parent_id) = profile.config.parent_id {
             if let Some(parent) = self.shells.get_mut(parent_id) {
-                parent.children_spawned += 1;
+                parent.children_spawned = parent.children_spawned.saturating_add(1);
             }
         }
 
@@ -549,7 +558,14 @@ impl ShellNursery {
                 to: ShellState::Dead,
             })?;
 
-        Ok(self.shells.remove(id).unwrap())
+        let removed = self.shells.remove(id).unwrap();
+        // Children become roots, so a later shell with this id does not adopt them.
+        for child in self.shells.values_mut() {
+            if child.config.parent_id.as_deref() == Some(id) {
+                child.config.parent_id = None;
+            }
+        }
+        Ok(removed)
     }
 
     /// Get a shell profile by id.
@@ -567,7 +583,7 @@ impl ShellNursery {
         for profile in self.shells.values_mut() {
             if profile.lifecycle.state == ShellState::Running {
                 profile.dna.tick();
-                profile.total_ticks += 1;
+                profile.total_ticks = profile.total_ticks.saturating_add(1);
             }
         }
     }
@@ -593,6 +609,9 @@ impl ShellNursery {
         let mut lineage = Vec::new();
         let mut current_id = id.to_string();
         while let Some(profile) = self.shells.get(&current_id) {
+            if lineage.contains(&current_id) {
+                break;
+            }
             lineage.push(current_id.clone());
             match profile.config.parent_id {
                 Some(ref pid) => current_id = pid.clone(),

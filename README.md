@@ -2,7 +2,7 @@
 
 **Shell lifecycle manager — from spawn to death, with self-assembling DNA pathways.**
 
-A Rust library that models the complete lifecycle of shell instances as a deterministic state machine, layered with a biologically-inspired **DNA pathway system** that grows with use and decays with disuse. Ships with full serde support, 78 tests, and zero external runtime dependencies beyond serde/serde_json.
+A Rust library that models the complete lifecycle of shell instances as a deterministic state machine, layered with a biologically-inspired **DNA pathway system** that grows with use and decays with disuse. Ships with full serde support,  and zero external runtime dependencies beyond serde/serde_json.
 
 ---
 
@@ -10,8 +10,8 @@ A Rust library that models the complete lifecycle of shell instances as a determ
 
 `lau-shell-lifecycle` manages the birth-to-death lifecycle of shell instances (think: agent processes, compute sessions, sandboxed workers). It provides:
 
-1. **A strict lifecycle state machine** — shells progress through `Conceived → Spawning → Bootstrapping → Running` and can be suspended, migrated, or killed, with illegal transitions rejected at compile-time-enforced boundaries.
-2. **Self-assembling DNA pathways** — every operation a shell performs is recorded as a "pathway" whose strength grows asymptotically toward 1.0 with repeated use and decays linearly when idle. Unused pathways are automatically pruned below a configurable threshold.
+1. **A strict lifecycle state machine** — shells progress through `Conceived → Spawning → Bootstrapping → Running` and can be suspended, migrated, or killed, with illegal transitions returned as errors.
+2. **Self-assembling DNA pathways** — each use you record becomes a "pathway" whose strength grows asymptotically toward 1.0 with repeated use and decays linearly when idle. Unused pathways are automatically pruned below a configurable threshold.
 3. **A `ShellNursery`** — a container that enforces parent-child constraints (max children, parent must be running), tracks lineage, and batch-ticks DNA for all running shells.
 
 Everything is `Serialize + Deserialize`, so you can snapshot an entire nursery to JSON and restore it.
@@ -36,7 +36,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-lau-shell-lifecycle = "0.1.0"
+lau-shell-lifecycle = "0.2"
 ```
 
 Or via `cargo add`:
@@ -115,7 +115,7 @@ nursery.spawn(child_config).unwrap();
 
 // Enforced constraints:
 // - Parent must exist and be Running
-// - Parent must not exceed max_children
+// - Parent must have fewer than max_children live children
 
 // Trace ancestry
 let lineage = nursery.lineage("child"); // ["child", "parent"]
@@ -219,7 +219,7 @@ Conceived ──► Spawning ──► Bootstrapping ──► Running ◄──
 
 Legal transitions are defined by `ShellState::legal_transitions()` — each state returns a static slice of valid targets. The `transition()` method checks legality and returns `Err(InvalidTransition)` on violations.
 
-**Special case — Kill**: The `Kill` event can be applied from `Running`, `Suspended`, `Spawning`, `Bootstrapping`, or `Migrating` — not just `Running`. This prevents shells from being stuck in intermediate states.
+**Special case — Kill**: The `Kill` event can be applied from `Running`, `Suspended`, `Spawning`, `Bootstrapping`, or `Migrating` — not just `Running`. This prevents shells from being stuck in intermediate states. `Timeout` and `Error` end a shell in any state but `Dead`. `HeartbeatReceived` changes nothing, and is an error when the shell is `Dying` or `Dead`.
 
 ### DNA Pathway System
 
@@ -248,8 +248,8 @@ Linear decay with a floor at zero.
 
 The nursery enforces **parent-child invariants**:
 - A parent must exist and be in `Running` state to accept children
-- A parent cannot exceed its `max_children` limit
-- Killing a shell removes it from the nursery (but does NOT cascade to children — they become orphans)
+- A parent cannot have more than `max_children` live children
+- Killing a shell removes it from the nursery (but does NOT cascade to children — they lose their `parent_id` and become roots)
 
 ---
 
