@@ -1,7 +1,9 @@
 [package]
 name = "lau-shell-lifecycle"
-version = "0.1.0"
+version = "0.2.0"
+exclude = ["AGENT.md", "memory/"]
 edition = "2021"
+repository = "https://github.com/SuperInstance/lau-shell-lifecycle"
 description = "Shell lifecycle manager — from spawn to death, with self-assembling DNA pathways"
 license = "MIT"
 
